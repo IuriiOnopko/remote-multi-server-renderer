@@ -2,7 +2,7 @@
 
 A ray tracer with Option D (soft shadows, depth of field, glossy reflection) and a render farm that spreads one image over several render servers. The servers are reached through a hub, and everything travels over WireGuard.
 
-###Poster and Video links on a Google Drive:
+### Poster and Video links on a Google Drive:
 https://drive.google.com/drive/folders/1H4O1frOhKcHf8Ve3ryhS3mam5nw0xfmm?usp=sharing
 
 | folder | what it is | runs on |
