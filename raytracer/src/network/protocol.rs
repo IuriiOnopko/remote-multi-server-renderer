@@ -6,7 +6,8 @@ use crate::network::wire::{Reader, WireResult, Writer};
 // what the client and the render servers say to each other (the arrows in the proposal's diagram).
 // every message is one frame: [u32 length][u8 kind][fields in wire.rs form]
 
-pub const VERSION: u32 = 2; // version 2: a task's pixels can come back packed (Packed)
+pub const VERSION: u32 = 3; // version 2: a task's pixels can come back packed (Packed)
+                            // version 3: a probe has a size, small to large
 pub const PORT: u16 = 7878; // used when an address has no port
 
 // first thing in Hello, so a stray connection from something else is turned away
@@ -27,7 +28,8 @@ pub enum Msg {
   Job { id: u32, scene: u64, camera: Camera, width: u32, height: u32, n: u32, seed: u64 },
   Task { job: u32, task: u32, start: u32, count: u32 }, // pixel array: order[start..start + count]
   Drop { job: u32, tasks: Vec<u32> },                   // take these out of the queue if not started
-  Probe,                                                // sample task on the benchmark scene
+  Probe { size: u32 },                                  // sample task on the benchmark scene
+                                                        // at size 0, 1 or 2 (scenes::PROBES)
   Patch { id: u64, base: u64, bytes: Vec<u8> },         // scene `id` as a patch of scene `base` the server has (delta.rs)
 
   // server -> client
@@ -47,7 +49,7 @@ impl Msg {
       Msg::Job { .. } => 3,
       Msg::Task { .. } => 4,
       Msg::Drop { .. } => 5,
-      Msg::Probe => 6,
+      Msg::Probe { .. } => 6,
       Msg::Patch { .. } => 7,
       Msg::Welcome { .. } => 101,
       Msg::Done { .. } => 102,
@@ -93,7 +95,7 @@ impl Msg {
           w.u32(t);
         }
       }
-      Msg::Probe => {}
+      Msg::Probe { size } => w.u32(*size),
       // the patch: the scene it makes, the scene it's for, its bytes
       Msg::Patch { id, base, bytes } => {
         w.u64(*id);
@@ -162,7 +164,7 @@ impl Msg {
         }
         if kind == 5 { Msg::Drop { job, tasks } } else { Msg::Dropped { job, tasks } }
       }
-      6 => Msg::Probe,
+      6 => Msg::Probe { size: r.u32()? },
       7 => Msg::Patch { id: r.u64()?, base: r.u64()?, bytes: r.bytes()?.to_vec() },
       101 => Msg::Welcome { version: r.u32()?, threads: r.u32()? },
       102 => Msg::Done { job: r.u32()?, task: r.u32()?, secs: r.f32()?, load: r.u32()?, rgb: r.bytes()?.to_vec() },
@@ -239,7 +241,7 @@ mod tests {
       Msg::Job { id: 5, scene: 99, camera, width: 64, height: 48, n: 3, seed: 7 },
       Msg::Task { job: 5, task: 1, start: 10, count: 20 },
       Msg::Drop { job: 5, tasks: vec![3, 4] },
-      Msg::Probe,
+      Msg::Probe { size: 2 },
       Msg::Patch { id: 100, base: 99, bytes: vec![4, 5, 6] },
       Msg::Welcome { version: VERSION, threads: 8 },
       Msg::Done { job: 5, task: 1, secs: 0.25, load: 2, rgb: vec![9; 60] },
@@ -261,10 +263,10 @@ mod tests {
   #[test]
   fn several_messages_in_a_row_come_apart_again() {
     let mut stream = Vec::new();
-    write_msg(&mut stream, &Msg::Probe).unwrap();
+    write_msg(&mut stream, &Msg::Probe { size: 1 }).unwrap();
     write_msg(&mut stream, &Msg::Task { job: 1, task: 1, start: 0, count: 5 }).unwrap();
     let mut input = &stream[..];
-    assert!(matches!(read_msg(&mut input).unwrap(), Msg::Probe));
+    assert!(matches!(read_msg(&mut input).unwrap(), Msg::Probe { size: 1 }));
     assert!(matches!(read_msg(&mut input).unwrap(), Msg::Task { count: 5, .. }));
     assert!(read_msg(&mut input).is_err()); // Nothing is left in the stream.
   }
@@ -286,9 +288,9 @@ mod tests {
     w.u32(VERSION);
     assert!(Msg::decode(&w.bytes).is_err());
     // A Probe frame with one byte too many after its fields.
-    let mut frame = Msg::Probe.encode();
+    let mut frame = Msg::Probe { size: 0 }.encode();
     frame.push(0);
-    frame[..4].copy_from_slice(&2u32.to_le_bytes());
+    frame[..4].copy_from_slice(&6u32.to_le_bytes());
     assert!(read_msg(&mut &frame[..]).is_err());
   }
 

@@ -4,7 +4,7 @@ mod raytracer; // the ray tracer itself, stages 1-4 + soft shadows, depth of fie
 mod network;   // render servers and the render farm that shares an image out between them
 #[cfg(feature = "viewer")]
 mod viewer;    // macroquad preview window: move the camera and objects, then ask for the full render
-mod scenes;    // images 7-11 and the benchmark scene
+mod scenes;    // INVLD images 7-11 and the benchmark scene
 mod cli;       // server / probe / render / view on the command line
 mod job;       // what a render server runs: one job file in, its pixels out
 

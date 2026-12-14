@@ -35,7 +35,7 @@ struct ServerJob {
 
 enum Work {
   Task { job: u32, task: u32, start: u32, count: u32 },
-  Probe,
+  Probe { size: u32 },
 }
 
 struct Queue {
@@ -202,8 +202,8 @@ fn take_messages(conn: &Connection, input: &mut impl Read) -> io::Result<()> {
       }
 
       // front of the queue, so the answer isn't held up by a long render
-      Msg::Probe => {
-        conn.queue.lock().unwrap().work.push_front(Work::Probe);
+      Msg::Probe { size } => {
+        conn.queue.lock().unwrap().work.push_front(Work::Probe { size });
         conn.wake.notify_one();
       }
 
@@ -260,7 +260,7 @@ fn work(conn: &Connection, threads: usize) {
         LOAD.fetch_sub(1, Ordering::Relaxed);
         reply
       }
-      Work::Probe => probe(threads),
+      Work::Probe { size } => probe(threads, size as usize),
     };
     if send(conn, &reply).is_err() {
       return;
@@ -291,8 +291,8 @@ fn render_task(conn: &Connection, job: u32, task: u32, start: u32, count: u32, t
 }
 
 // the sample task: the whole benchmark scene (scenes.rs) on this server's threads
-fn probe(threads: usize) -> Msg {
-  let job = scenes::benchmark();
+fn probe(threads: usize, size: usize) -> Msg {
+  let job = scenes::probe(size);
   let pixels: Vec<u32> = (0..job.width * job.height).collect();
   let began = Instant::now();
   render_pixels(&job.scene, &job.camera, job.width, job.height, job.n, &pixels, threads);
@@ -409,7 +409,7 @@ mod tests {
   #[test]
   fn probe_reports_compute_time_and_samples() {
     let (mut stream, _) = connect(2);
-    write_msg(&mut stream, &Msg::Probe).unwrap();
+    write_msg(&mut stream, &Msg::Probe { size: 0 }).unwrap();
     match read_msg(&mut stream).unwrap() {
       Msg::Probed { secs, samples, threads, .. } => {
         let bench = scenes::benchmark();

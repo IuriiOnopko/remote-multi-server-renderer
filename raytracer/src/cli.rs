@@ -18,7 +18,7 @@ usage: cargo run --release -- COMMAND
   server [ADDR] [--threads N]              render server on ADDR, e.g. its WireGuard address 10.0.0.2:7878
                                            (default 127.0.0.1:7878, port 7878 if left out)
   probe --servers A,B [--local]            sample task on every server: compute time, ping and load
-  render N [--servers A,B] [--no-local]    final scene N (7-11) on the servers and this machine
+  render N [--servers A,B] [--no-local]    final scene N (7-12) on the servers and this machine
            [--out FILE]
   view [N] [--servers A,B] [--no-local]    preview window for scene N (10 if left out), Enter renders it
   --hub ADDR                               (probe, render, view) every render server the hub at ADDR knows,
@@ -59,6 +59,7 @@ pub fn run() -> bool {
     "demo" => demo(),
     _ => eprintln!("{USAGE}"),
   }
+  hub::finish(); // jobs done through the hub come off the render servers before the program ends
   true
 }
 
@@ -130,13 +131,14 @@ fn start_farm(opts: &Options, local_default: bool) -> Option<Farm> {
 }
 
 // waits until every server has answered its sample task or is down, at most `limit`
+// (all of its probes, small to large, so the speeds are the real ones)
 fn wait_for_probes(farm: &Farm, limit: Duration) -> Vec<ServerInfo> {
   let deadline = Instant::now() + limit;
   let mut infos = Vec::new();
   while Instant::now() < deadline {
     if let Ok(Event::Servers(latest)) = farm.events.recv_timeout(Duration::from_millis(100)) {
       infos = latest;
-      if infos.iter().all(|s| s.probe.is_some() || matches!(s.state, State::Down(_))) {
+      if infos.iter().all(|s| (s.probe.is_some() && !s.probing) || matches!(s.state, State::Down(_))) {
         break;
       }
     }
@@ -186,7 +188,7 @@ fn probe(opts: &Options) {
 fn render(opts: &Options) {
   let number = opts.number.unwrap_or(10);
   let Some((job, file)) = scenes::final_scene(number) else {
-    eprintln!("there is no final scene {number}, they are 7-11");
+    eprintln!("there is no final scene {number}, they are 7-12");
     return;
   };
   let path = opts.out.clone().unwrap_or_else(|| file.to_string()); // where the image goes, from the farm or from render_here
@@ -509,7 +511,7 @@ mod tests {
   /// meaning it answered its sample task.
   fn server(name: &str, state: State, answered: bool) -> ServerInfo {
     let probe = answered.then_some(crate::network::farm::Probe { secs: 0.01, samples_per_sec: 1e6, ping_ms: 1.0, load: 0, os_load: -1.0 });
-    ServerInfo { name: name.to_string(), state, threads: 4, probe, speed: 0.0, pixels: 0, tasks: 0, queued: 0, dropped: 0 }
+    ServerInfo { name: name.to_string(), state, threads: 4, probe, probing: false, speed: 0.0, pixels: 0, tasks: 0, queued: 0, dropped: 0 }
   }
 
   /// `none_answered` only reports a problem when `--hub` or `--servers` asked for render servers and none of

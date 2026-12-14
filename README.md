@@ -29,7 +29,7 @@ The hub and the render server build the same way, with `cargo build --release` i
 
 ## Images
 
-The renders are in `raytracer/`, where the program writes them: PNG at full resolution, 1024 x 768 (image 11 is 1280 x 720). Images 1 to 6 are stage 4's, byte for byte.
+The renders are in `raytracer/`, where the program writes them: PNG at full resolution, 1024 x 768 (images 11 and 12 are 1280 x 720). Images 1 to 6 are stage 4's, byte for byte.
 
 | | files | what it shows |
 |---|---|---|
@@ -38,7 +38,7 @@ The renders are in `raytracer/`, where the program writes them: PNG at full reso
 | before and after, same camera | `image4-shininess.png`, `image8-glossy.png` | stage 4's row of spheres, then the same row as mirrors with glossy blur a = 0, 0.15, 0.35 and 0.65 (n = 8) |
 | artifact and fix | `image2-blinn-phong.png`, `image7-soft-shadows.png` | aliasing: one ray through each pixel's center leaves jagged edges in image 2; 5 x 5 jittered samples a pixel smooth them in image 7 |
 | artifact and fix | `demo7-noise-strip.png` | noise: an area light's shadow at n = 1, 2, 4, 8 and 16. At n = 1 every sample aims at the light's middle, so the shadow is hard; at n = 2 it's grainy, and more samples average the grain away |
-| more | `image9-depth-of-field.png`, `image11-table.png` | depth of field focused on the green ball; stage 3's vase and table (about 6,900 triangles), the farm's scene |
+| more | `image9-depth-of-field.png`, `image11-table.png`, `image12-showcase.png` | depth of field focused on the green ball; stage 3's vase and table (about 6,900 triangles), the farm's scene; every effect at once, dozens of matte, glossy and mirror balls under four area lights (n = 16) |
 
 `cargo run --release -- demo` writes the noise strip and six renders of one scene: everything off (`demo1-all-off.png`, the stage 4 renderer), anti-aliasing alone, then soft shadows, depth of field and glossy reflection each added to it, then everything on (`demo6-all-on.png`).
 
@@ -66,7 +66,7 @@ cd server && scripts/try-local.sh --raytracer 7   # the hub, a render server and
    scp deploy/setup-server.sh deploy/hub-link.sh deploy/hub.service root@SERVER:/root/hub-deploy/
    ssh root@SERVER sh /root/hub-deploy/setup-server.sh
    ```
-   That sets up `wg0`, the firewall and the `hub` service. Then copy the binary to `/usr/local/bin/hub` and `Rocket.toml` to `/etc/hub/Rocket.toml`, add a `[Peer]` for each of your devices to `/etc/wireguard/wg0.conf` (template: `hub/wireguard/device-wg0.conf.example`), apply it with `wg syncconf wg0 <(wg-quick strip wg0)`, and run `systemctl restart hub`.
+   That sets up `wg0`, the firewall and the `hub` service. Then copy the binary to `/usr/local/bin/hub` and `Rocket.toml` to `/etc/hub/Rocket.toml`, add a `[Peer]` for each of your devices to `/etc/wireguard/wg0.conf`, apply it with `wg syncconf wg0 <(wg-quick strip wg0)`, and run `systemctl restart hub`.
 2. Each render server: `hub/scripts/connect-server.sh root@SERVER --name render-1` links it over WireGuard. Then `server/scripts/deploy-server.sh root@SERVER --name render-1` installs the render server and the ray tracer.
 3. From the Mac: `cd raytracer && cargo run --release -- render 11 --hub 10.20.0.1:8000`.
 
@@ -82,7 +82,7 @@ cd server && scripts/try-local.sh --raytracer 7   # the hub, a render server and
 
 ## Video
 
-The 5-minute narrated video (1080p) is on Canvas: **add the link here**.
+Located in the Google Disk. Use link at the top of the README file. 
 
 ## Credits
 

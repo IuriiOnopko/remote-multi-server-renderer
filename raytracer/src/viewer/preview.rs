@@ -34,7 +34,7 @@ const PIECE: usize = 4800; // indices per macroquad draw call, it takes under 50
 
 pub fn open(number: u32, farm: Farm) {
   let Some((job, _)) = scenes::final_scene(number) else {
-    eprintln!("there is no final scene {number}, they are 7-11");
+    eprintln!("there is no final scene {number}, they are 7-12");
     return;
   };
   let conf = Conf {

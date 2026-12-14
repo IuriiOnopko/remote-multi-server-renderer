@@ -16,11 +16,14 @@ use crate::scenes;
 //   {"scene_file": "scene-1a2b3c4d5e6f7081.bin", "camera": "0000c03f...", "width": 1024, "height": 768,
 //    "n": 6, "seed": 1592852481, "start": 1200, "count": 5000, "format": "packed"}
 // or the probe's sample task, the benchmark scene that's built in: {"probe": true}
+// small, or a bigger one with "size": 1 or 2 (scenes::PROBES)
 #[derive(Deserialize, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)] // a typo is an error, not a silent default
 pub struct Spec {
   #[serde(default)]
   pub probe: bool,                // the sample task (scenes::benchmark), nothing else goes with it
+  #[serde(default)]
+  pub size: usize,                // which probe, 0 (small) to 2 (large)
   pub scene_file: Option<String>, // the scene (Scene::encode) in RENDER_FILES, the farm sends it once
   pub patch_files: Option<Vec<String>>, // patches applied to it in order (delta.rs), also in RENDER_FILES
   pub camera: Option<String>,     // Camera::encode in hex, so the server's rays are the client's bit for bit
@@ -59,7 +62,10 @@ impl Spec {
         && self.n.is_none() && self.start == 0 && self.count.is_none() && self.seed.is_none()
         && self.patch_files.is_none();
       if !alone {
-        return Err("a probe renders the benchmark scene, it takes only threads and format".into());
+        return Err("a probe renders the benchmark scene, it takes only size, threads and format".into());
+      }
+      if self.size >= scenes::PROBES.len() {
+        return Err(format!("size should be 0 to {}, got {}", scenes::PROBES.len() - 1, self.size));
       }
     } else {
       let file = self.scene_file.as_deref().ok_or("scene_file is missing (or \"probe\": true)")?;
@@ -74,6 +80,9 @@ impl Spec {
       }
       if self.camera.is_none() || self.width.is_none() || self.height.is_none() {
         return Err("a job needs scene_file, camera, width and height".into());
+      }
+      if self.size != 0 {
+        return Err("size is only for a probe".into());
       }
     }
     let total = self.width() as u64 * self.height() as u64;
@@ -93,15 +102,15 @@ impl Spec {
   }
 
   pub fn width(&self) -> u32 {
-    if self.probe { scenes::benchmark().width } else { self.width.unwrap_or(0) }
+    if self.probe { scenes::probe(self.size).width } else { self.width.unwrap_or(0) }
   }
 
   pub fn height(&self) -> u32 {
-    if self.probe { scenes::benchmark().height } else { self.height.unwrap_or(0) }
+    if self.probe { scenes::probe(self.size).height } else { self.height.unwrap_or(0) }
   }
 
   pub fn n(&self) -> u32 {
-    if self.probe { scenes::benchmark().n } else { self.n.unwrap_or(1) }
+    if self.probe { scenes::probe(self.size).n } else { self.n.unwrap_or(1) }
   }
 
   pub fn total(&self) -> u32 {
@@ -125,7 +134,7 @@ impl Spec {
   // for a task. `files` is where the scene file is (RENDER_FILES)
   pub fn load(&self, files: &Path) -> Result<Job, String> {
     if self.probe {
-      return Ok(scenes::benchmark());
+      return Ok(scenes::probe(self.size));
     }
     let name = self.scene_file.as_deref().unwrap_or_default();
     let path = files.join(name);
@@ -184,8 +193,9 @@ mod tests {
     format!(r#"{{"scene_file": "scene-1.bin", "camera": "{}", "width": 40, "height": 30{fields}}}"#, camera_hex())
   }
 
-  /// A probe needs only `probe: true`. Size, sample count and pixel count come from the benchmark scene, the
-  /// format defaults to raw rgb, and the pixels go row by row instead of in shuffled order.
+  /// A probe needs only `probe: true`, which is the small one, and `size` picks a bigger one. Width, height, sample
+  /// count and pixel count come from that probe's benchmark scene, the format defaults to raw rgb, and the pixels
+  /// go row by row instead of in shuffled order.
   #[test]
   fn a_probe_needs_nothing_else() {
     let spec = Spec::parse(r#"{"probe": true}"#).unwrap();
@@ -193,6 +203,11 @@ mod tests {
     assert_eq!((spec.width(), spec.height(), spec.n(), spec.count()), (bench.width, bench.height, bench.n, bench.width * bench.height));
     assert_eq!(spec.format, Format::Rgb);
     assert_eq!(spec.pixels()[..3], [0, 1, 2]); // Row by row, not shuffled.
+
+    let large = Spec::parse(r#"{"probe": true, "size": 2}"#).unwrap();
+    let bench = scenes::probe(2);
+    assert_eq!((large.width(), large.height(), large.n(), large.count()), (bench.width, bench.height, bench.n, bench.width * bench.height));
+    assert_eq!(large.load(Path::new("")).unwrap().width, bench.width);
   }
 
   /// A task's pixels are the slice `start..start + count` of the shuffled order that the farm and its servers
@@ -214,13 +229,15 @@ mod tests {
   }
 
   /// Each way a job file can be wrong is rejected with a message that names the problem: missing or unknown
-  /// fields, values out of range, pixels outside the image, an unknown format, a scene file name that could
-  /// reach outside `RENDER_FILES`, and text that isn't JSON.
+  /// fields, values out of range, a probe size past the large one or on a task, pixels outside the image, an
+  /// unknown format, a scene file name that could reach outside `RENDER_FILES`, and text that isn't JSON.
   #[test]
   fn bad_job_files_say_why() {
     for (text, why) in [
       (r#"{"width": 10}"#.to_string(), "scene_file is missing"),
-      (r#"{"probe": true, "width": 10}"#.to_string(), "only threads and format"),
+      (r#"{"probe": true, "width": 10}"#.to_string(), "only size, threads and format"),
+      (r#"{"probe": true, "size": 3}"#.to_string(), "size should be 0 to 2"),
+      (task(r#", "size": 1"#), "size is only for a probe"),
       (task(r#", "colour": 3"#), "unknown field `colour`"),
       (task(r#", "n": 17"#), "n should be 1 to 16"),
       (task(r#", "start": 1190, "count": 20"#), "inside the image"),

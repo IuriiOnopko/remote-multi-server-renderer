@@ -49,12 +49,12 @@ pub fn start(store: &mut Store, name: &str, run_command: &[String], files_dir: &
   Ok(job)
 }
 
-// looks at the job every 0.25 s until run_command exits. there's no process support in rocket's
+// INVLD looks at the job every 0.25 s until run_command exits. there's no process support in rocket's
 // tokio, so no waiting on it, just asking
 // TODO: deep sleep logic?
 pub async fn watch(jobs: Jobs, name: String) {
   loop {
-    sleep(Duration::from_millis(250)).await;
+    sleep(Duration::from_millis(10)).await;
     if ended(&jobs, &name) {
       return;
     }

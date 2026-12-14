@@ -13,6 +13,7 @@ use crate::network::protocol::{KEEP, MAX_N, MAX_PIXELS, Msg, VERSION, invalid, r
 use crate::network::server;
 use crate::raytracer::camera::Camera;
 use crate::raytracer::sampler::pixel_order;
+use crate::scenes;
 
 // the user's machine in the proposal: it sends every server the scene once, then pixel arrays sized
 // to how fast that server turned out to be, and collects the resolved pixels. one thread makes all
@@ -27,6 +28,7 @@ const MIN_TASK: f32 = 32.0;
 const MAX_TASK: f32 = 65536.0;
 const SLOW: f32 = 2.0;            // two tasks in a row this many times slower than expected -> take back that server's queue
 const MEASURE_SECS: f32 = 0.05;   // a task quicker than this says too little about a server's speed
+const PROBE_SECS: f32 = 1.0;      // a bigger probe only goes out if it would take less than this
 const TASK_TIMEOUT: f32 = 60.0;   // seconds before a task (and its server) is given up on
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 const TICK: Duration = Duration::from_millis(250); // how often timeouts are checked
@@ -62,6 +64,7 @@ pub struct ServerInfo {
   pub state: State,
   pub threads: u32,
   pub probe: Option<Probe>,
+  pub probing: bool, // its probes are still going, small to large
   pub speed: f32,  // pixels per second on the current (or last) job
   pub pixels: u64, // pixels it resolved for that job
   pub tasks: u32,  // tasks it finished for that job
@@ -158,6 +161,8 @@ struct Link {
   speed: f32,            // pixels per second (compute time) on this job, 0 = sample task not back yet
   probe: Option<Probe>,
   probe_sent: Option<Instant>,
+  probe_size: usize,  // the size of the probe out (scenes::PROBES)
+  probed: usize,      // the biggest size it has answered, the one its speed comes from
   probe_wanted: bool, // probe as soon as it's connected
   dropping: bool,     // a Drop is out, waiting for Dropped
   slow: u32,          // slow results in a row (one alone can just be a busy moment on that machine)
@@ -181,6 +186,8 @@ impl Link {
       speed: 0.0,
       probe: None,
       probe_sent: None,
+      probe_size: 0,
+      probed: 0,
       probe_wanted: false,
       dropping: false,
       slow: 0,
@@ -292,7 +299,7 @@ impl Plan {
         l.jobs.clear();
         if l.probe_wanted {
           l.probe_wanted = false;
-          send_probe(l);
+          send_probe(l, 0);
         }
         self.fill();
         self.emit_servers();
@@ -323,6 +330,7 @@ impl Plan {
         state: l.state.clone(),
         threads: l.threads,
         probe: l.probe,
+        probing: l.probe_sent.is_some() || l.probe_wanted,
         speed: l.speed,
         pixels: l.pixels,
         tasks: l.done,
@@ -428,13 +436,34 @@ impl Plan {
       Msg::Probed { secs, samples, load, os_load, .. } => {
         let link = &mut self.links[i];
         let round_trip = link.probe_sent.take().map_or(secs, |t| t.elapsed().as_secs_f32());
-        link.probe = Some(Probe {
+        let mut probe = Probe {
           secs,
           samples_per_sec: samples as f32 / secs.max(1e-6),
           ping_ms: (round_trip - secs).max(0.0) * 1000.0,
           load,
           os_load,
-        });
+        };
+        // the speed stays the biggest probe's, where starting the threads counts least, so the small one
+        // every round starts with doesn't pull it down. the ping is the round's smallest, it sends back least
+        if let Some(last) = link.probe {
+          if link.probe_size < link.probed {
+            (probe.secs, probe.samples_per_sec) = (last.secs, last.samples_per_sec);
+          }
+          if link.probe_size > 0 {
+            probe.ping_ms = probe.ping_ms.min(last.ping_ms);
+          }
+        }
+        link.probed = link.probed.max(link.probe_size);
+        link.probe = Some(probe);
+        // then the next size up, unless there's real work for it or that would take too long 
+        // TODO: pi might fail the largest probe, should test later
+        let next = link.probe_size + 1;
+        if next < scenes::PROBES.len() && self.job.is_none() && link.tasks.is_empty() {
+          let (width, height, n) = scenes::PROBES[next];
+          if (width * height * n * n) as f32 / probe.samples_per_sec < PROBE_SECS {
+            send_probe(link, next);
+          }
+        }
         self.emit_servers();
       }
       Msg::Error { text } => self.lose(i, format!("server said: {text}")),
@@ -505,7 +534,6 @@ impl Plan {
 
   fn on_dropped(&mut self, i: usize, job_id: u32, ids: Vec<u32>) {
     let link = &mut self.links[i];
-    link.dropping = false;
     if let Some(job) = self.job.as_mut().filter(|j| j.id == job_id) {
       for id in ids {
         if let Some(k) = link.tasks.iter().position(|t| t.id == id) {
@@ -515,7 +543,10 @@ impl Plan {
         }
       }
     }
+    // still dropping while the others share out what it gave back, so it can't take it straight back
+    // and be asked for it again, over and over
     self.fill();
+    self.links[i].dropping = false;
     self.emit_servers();
   }
 
@@ -553,7 +584,8 @@ impl Plan {
     for i in 0..self.links.len() {
       let state = self.links[i].state.clone();
       match state {
-        State::Ready => send_probe(&mut self.links[i]),
+        State::Ready if self.links[i].probe_sent.is_some() => {} // its round is still going
+        State::Ready => send_probe(&mut self.links[i], 0),
         State::Connecting => self.links[i].probe_wanted = true,
         State::Down(_) => {
           self.links[i].probe_wanted = true;
@@ -655,10 +687,12 @@ fn request_drop(link: &mut Link, job: u32, tasks: Vec<u32>) {
   }
 }
 
-fn send_probe(link: &mut Link) {
+// the first probe of a round is the small one (size 0), each answer sends the next (on_msg)
+fn send_probe(link: &mut Link, size: usize) {
   if let Some(out) = &link.out {
-    out.send(Arc::new(Msg::Probe.encode())).ok();
+    out.send(Arc::new(Msg::Probe { size: size as u32 }.encode())).ok();
     link.probe_sent = Some(Instant::now());
+    link.probe_size = size;
   }
 }
 
@@ -962,6 +996,52 @@ mod tests {
     assert_eq!(task_size(&pi, 1_000_000, 0.0, 100_000.0), 64);
   }
 
+  /// The sizes of every Probe message sent to one server since the last look.
+  fn probes_in(out: &Receiver<Arc<Vec<u8>>>) -> Vec<u32> {
+    frames(out).iter().filter_map(|m| if let Msg::Probe { size } = m { Some(*size) } else { None }).collect()
+  }
+
+  /// The answer to a probe of the given size that took `secs`.
+  fn probed(size: usize, secs: f32) -> Msg {
+    let (width, height, n) = scenes::PROBES[size];
+    Msg::Probed { secs, samples: width * height * n * n, threads: 8, load: 0, os_load: -1.0 }
+  }
+
+  /// A probe round starts with the small probe, and each answer sends the next size up while the server has nothing
+  /// else to do: small, medium, then large. A server too slow to answer the next size within `PROBE_SECS` stops
+  /// where it is. The next round's small answer brings a new ping but keeps the large probe's speed, and once a job
+  /// starts the probe that's out is the round's last.
+  #[test]
+  fn probes_go_from_small_to_large_until_there_is_work() {
+    let (mut plan, outs, _events) = plan_with(&[0.0, 0.0]);
+    plan.probe_all();
+    for size in 0..scenes::PROBES.len() {
+      assert_eq!(probes_in(&outs[0]), vec![size as u32]);
+      plan.on_msg(0, probed(size, 0.01));
+    }
+    assert!(probes_in(&outs[0]).is_empty() && plan.links[0].probe_sent.is_none());
+    let large = plan.links[0].probe.unwrap();
+    assert_eq!(large.secs, 0.01);
+
+    // 12,288 samples a second would make the medium probe take over a minute.
+    assert_eq!(probes_in(&outs[1]), vec![0]);
+    plan.on_msg(1, probed(0, 1.0));
+    assert!(probes_in(&outs[1]).is_empty() && plan.links[1].probe_sent.is_none());
+
+    // The next round: a slow small answer changes the ping, not the speed, and the medium probe goes out.
+    plan.probe_all();
+    assert_eq!(probes_in(&outs[0]), vec![0]);
+    plan.on_msg(0, probed(0, 0.5));
+    let probe = plan.links[0].probe.unwrap();
+    assert_eq!((probe.secs, probe.samples_per_sec), (large.secs, large.samples_per_sec));
+    assert_eq!(probes_in(&outs[0]), vec![1]);
+
+    // A job starts while the medium probe is out: its answer sends no large one.
+    plan.start(1, Arc::new(vec![1, 2, 3]), test_camera(), 100, 100, 2);
+    plan.on_msg(0, probed(1, 0.01));
+    assert!(probes_in(&outs[0]).is_empty() && plan.links[0].probe_sent.is_none());
+  }
+
   /// The task id and pixel count of every Task message in a list.
   fn tasks_in(msgs: &[Msg]) -> Vec<(u32, u32)> {
     msgs.iter().filter_map(|m| if let Msg::Task { task, count, .. } = m { Some((*task, *count)) } else { None }).collect()
@@ -1068,6 +1148,47 @@ mod tests {
     assert!(!plan.links[0].dropping);
     // Its only task is the one it's rendering, so the farm doesn't ask again.
     assert!(frames(&outs[0]).iter().all(|m| !matches!(m, Msg::Drop { .. })));
+  }
+
+  /// A whole job on a fast server and a slower one, each answering in time order: it renders its oldest task and
+  /// gives back any queued task it is asked for, at once, the way a relay does. The job finishes as soon as the two
+  /// servers together could finish it. A server that gives a task back must not take it straight back, or the idle
+  /// server asks for it again and the two pass it back and forth without rendering it.
+  #[test]
+  fn a_job_finishes_without_passing_tasks_back_and_forth() {
+    let speeds = [15_000.0, 6_000.0];
+    let (mut plan, outs, _events) = plan_with(&speeds);
+    plan.start(1, Arc::new(vec![0]), test_camera(), 200, 200, 1);
+    let mut started = [(u32::MAX, 0.0f32); 2]; // each server's oldest task, and when it began rendering it
+    let (mut now, mut drops) = (0.0f32, 0);
+    while plan.job.is_some() {
+      let mut asked = true;
+      while asked && drops < 1000 {
+        asked = false;
+        for i in 0..2 {
+          for msg in frames(&outs[i]) {
+            if let Msg::Drop { job, tasks } = msg {
+              let front = plan.links[i].tasks.front().map(|t| t.id); // the one it's rendering stays
+              plan.on_msg(i, Msg::Dropped { job, tasks: tasks.into_iter().filter(|&t| Some(t) != front).collect() });
+              (asked, drops) = (true, drops + 1);
+            }
+          }
+        }
+      }
+      assert!(drops < 1000, "the servers passed tasks back and forth");
+
+      // The task that finishes next, on either server.
+      for i in 0..2 {
+        if let Some(t) = plan.links[i].tasks.front().filter(|t| t.id != started[i].0) {
+          started[i] = (t.id, now);
+        }
+      }
+      let end = |i: usize| started[i].1 + plan.links[i].tasks[0].count as f32 / speeds[i];
+      let i = (0..2).filter(|&i| !plan.links[i].tasks.is_empty()).min_by(|&a, &b| end(a).total_cmp(&end(b))).expect("work left");
+      now = end(i);
+      finish_front(&mut plan, i, speeds[i]);
+    }
+    assert!(now <= 1.02 * 40_000.0 / (speeds[0] + speeds[1]), "done at {now} s");
   }
 
   /// When a server is lost, every pixel it held goes back to the job's pool, some of it straight on to the

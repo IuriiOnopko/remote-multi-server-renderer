@@ -12,7 +12,7 @@ use crate::raytracer::texture::Texture;
 use crate::raytracer::trace::Job;
 use crate::{BLUE, GREEN, GROUND, HEIGHT, LOW_I, RED, SPECULAR, STRONG_I, WIDTH, YELLOW};
 
-// the final project's images (7-11) and the probe's benchmark scene. each one is a Job (scene,
+// the final project's images (7-12) and the probe's benchmark scene. each one is a Job (scene,
 // camera, image size, n x n samples per pixel), so it can be rendered here or on the render farm
 
 // final scene by image number, with the file it's saved to
@@ -23,6 +23,7 @@ pub fn final_scene(number: u32) -> Option<(Job, &'static str)> {
     9 => Some((depth_of_field(), "image9-depth-of-field.png")),
     10 => Some((everything(), "image10-final.png")),
     11 => Some((table(), "image11-table.png")),
+    12 => Some((showcase(), "image12-showcase.png")),
     _ => None,
   }
 }
@@ -38,6 +39,17 @@ fn matte(k_d: Vec3) -> Material {
 // level square area light, `size` wide, centered on `center`
 fn square_light(center: Vec3, size: f32, i: Vec3) -> AreaLight {
   AreaLight { c: center - Vec3::new(size, 0.0, size) * 0.5, a: Vec3::new(size, 0.0, 0.0), b: Vec3::new(0.0, 0.0, size), i }
+}
+
+fn shiny(k_d: Vec3) -> Material {
+  Material { k_d, k_s: SPECULAR, p: 100.0 }
+}
+
+// a ball with a mirror on top of its own color, a = 0 is a sharp mirror
+fn mirror_ball(c: Vec3, r: f32, k_d: Vec3, k_m: Vec3, a: f32) -> Sphere {
+  let mut ball = Sphere::new(c, r, Material { k_d, k_s: SPECULAR, p: 200.0 });
+  ball.set_mirror(Mirror { k_m, a });
+  ball
 }
 
 // ---------------- image 7: soft shadows ----------------
@@ -179,6 +191,89 @@ pub fn table() -> Job {
   Job { scene, camera, width, height, n: 4 }
 }
 
+// ---------------- image 12: showcase, every effect at once and a lot of it ----------------
+// a chrome ball in focus between a copper and a gold one (three levels of gloss) on a polished floor, a
+// stacked pyramid and a cluster of small balls in front, a field of balls behind, all blurred by the lens.
+// four colored area lights (warm key, cool fill, white top, magenta from behind) overlap into soft colored
+// shadows. 1280 x 720 at 16 x 16 samples a pixel (the most a server takes), slow on purpose, for the
+// render farm: cargo run --release -- view 12 --hub 10.20.0.1:8000
+pub fn showcase() -> Job {
+  const ORANGE: Vec3 = Vec3::new(0.95, 0.45, 0.15);
+  const TEAL: Vec3 = Vec3::new(0.15, 0.65, 0.75);
+  const VIOLET: Vec3 = Vec3::new(0.55, 0.25, 0.85);
+
+  let mut scene = Scene::new();
+  scene.set_background(Vec3::new(0.05, 0.05, 0.15));
+  let mut floor = Plane::new(Vec3::new(0.0, -1.0, 0.0), Vec3::Y, matte(Vec3::splat(0.25)));
+  floor.set_mirror(Mirror { k_m: Vec3::splat(0.35), a: 0.05 });
+  scene.add(floor);
+
+  // in focus: chrome (sharp), copper (a bit blurry), gold (blurrier)
+  scene.add(mirror_ball(Vec3::new(0.0, 0.5, 0.0), 1.5, Vec3::splat(0.05), Vec3::splat(0.95), 0.0));
+  scene.add(mirror_ball(Vec3::new(3.5, 0.0, -0.5), 1.0, Vec3::new(0.35, 0.15, 0.05), Vec3::new(0.95, 0.55, 0.45), 0.15));
+  scene.add(mirror_ball(Vec3::new(-3.5, 0.0, -0.5), 1.0, Vec3::new(0.25, 0.15, 0.05), Vec3::new(0.85, 0.65, 0.25), 0.35));
+
+  // front left: three balls on the floor and one resting on top of them
+  let pyramid = [
+    (Vec3::new(-4.75, -0.5, 2.0), RED),
+    (Vec3::new(-3.75, -0.5, 2.0), GREEN),
+    (Vec3::new(-4.25, -0.5, 2.85), BLUE),
+    (Vec3::new(-4.25, 0.35, 2.25), YELLOW),
+  ];
+  for (c, k_d) in pyramid {
+    scene.add(Sphere::new(c, 0.5, shiny(k_d)));
+  }
+
+  // front right: a violet and an orange ball next to a glossy teal one
+  scene.add(Sphere::new(Vec3::new(4.0, -0.5, 2.5), 0.5, shiny(VIOLET)));
+  scene.add(Sphere::new(Vec3::new(3.25, -0.65, 3.5), 0.35, shiny(ORANGE)));
+  scene.add(mirror_ball(Vec3::new(5.0, -0.25, 1.5), 0.75, Vec3::new(0.05, 0.35, 0.35), Vec3::new(0.15, 0.55, 0.65), 0.25));
+
+  // close to the camera, so far out of focus
+  scene.add(Sphere::new(Vec3::new(-1.75, -0.65, 4.5), 0.35, shiny(YELLOW)));
+  scene.add(mirror_ball(Vec3::new(1.5, -0.5, 4.0), 0.5, Vec3::splat(0.05), Vec3::splat(0.85), 0.0));
+
+  // behind, also out of focus: small balls on both sides, big ones further back
+  let behind = [
+    (Vec3::new(-7.0, -0.5, -3.0), 0.5, TEAL),
+    (Vec3::new(-4.0, -0.5, -7.0), 0.5, YELLOW),
+    (Vec3::new(2.25, -0.25, -4.0), 0.75, VIOLET),
+    (Vec3::new(3.5, -0.5, -6.5), 0.5, RED),
+    (Vec3::new(6.5, -0.5, -3.0), 0.5, BLUE),
+    (Vec3::new(7.5, -0.65, -1.5), 0.35, YELLOW),
+    (Vec3::new(-6.5, 1.0, -8.0), 2.0, BLUE),
+    (Vec3::new(10.0, 0.5, -7.0), 1.5, ORANGE),
+    (Vec3::new(-11.0, 0.5, -14.0), 1.5, YELLOW),
+    (Vec3::new(11.0, 1.0, -16.0), 2.0, VIOLET),
+    (Vec3::new(1.0, 3.0, -28.0), 4.0, RED),
+  ];
+  for (c, r, k_d) in behind {
+    scene.add(Sphere::new(c, r, shiny(k_d)));
+  }
+  scene.add(mirror_ball(Vec3::new(-5.5, -0.65, -4.5), 0.35, Vec3::splat(0.05), Vec3::splat(0.85), 0.0));
+  scene.add(mirror_ball(Vec3::new(-8.5, -0.25, -5.5), 0.75, RED, Vec3::splat(0.35), 0.15));
+  scene.add(mirror_ball(Vec3::new(8.5, -0.25, -4.0), 0.75, Vec3::splat(0.05), Vec3::splat(0.85), 0.0));
+  scene.add(mirror_ball(Vec3::new(-3.0, 1.0, -14.0), 2.0, Vec3::splat(0.05), Vec3::splat(0.85), 0.0));
+  scene.add(mirror_ball(Vec3::new(5.0, 1.5, -10.0), 2.5, GREEN, Vec3::splat(0.35), 0.25));
+
+  // image 8's big colored balls behind the camera (out of its view), for the mirrors to show
+  for (x, k_d) in [(-18.0, RED), (-6.0, GREEN), (6.0, BLUE), (18.0, YELLOW)] {
+    scene.add(Sphere::new(Vec3::new(x, 3.0, 25.0), 6.0, matte(k_d)));
+  }
+
+  scene.add_area_light(square_light(Vec3::new(-6.0, 9.0, 6.0), 4.0, Vec3::new(0.75, 0.55, 0.35))); // warm key
+  scene.add_area_light(square_light(Vec3::new(8.0, 6.0, 5.0), 3.0, Vec3::new(0.25, 0.35, 0.65)));  // cool fill
+  scene.add_area_light(square_light(Vec3::new(0.0, 11.0, -3.0), 6.0, Vec3::splat(0.25)));          // white top
+  scene.add_area_light(square_light(Vec3::new(4.0, 7.0, -18.0), 4.0, Vec3::new(0.45, 0.15, 0.35))); // magenta, from behind
+
+  let (width, height) = (1280, 720);
+  let eye = Vec3::new(0.0, 2.5, 11.0);
+  let target = Vec3::new(0.0, 0.5, 0.0); // the chrome ball
+  let mut camera = Camera::new(eye, target, Vec3::Y, 40.0, width as f32 / height as f32);
+  camera.set_lens(0.5, (target - eye).length());
+  Job { scene, camera, width, height, n: 16 }
+}
+
 // ---------------- option d demo: each effect off and on (cargo run --release -- demo) ----------------
 // one scene with all four effects in it, each with its own switch: soft shadows (a 6 x 3 area light, or the
 // same light shrunk to its middle), depth of field (a 0.5 wide lens, or the pinhole), glossy reflection (the
@@ -275,6 +370,19 @@ pub fn benchmark() -> Job {
   Job { scene, camera, width, height, n: 2 }
 }
 
+// the probe's sample tasks, small, medium and large (width, height, n). the small one is the benchmark and
+// answers quickly; the other two are long enough that starting a server's threads hardly counts (at 2 x 2 a
+// 20 thread PC reads 7-10x slower than it is). n goes up first: few pixels to send back, and the allocations
+// each pixel makes don't hold the threads up
+// this is required, since smaller task was inaccurate in providing reendering estimates
+pub const PROBES: [(u32, u32, u32); 3] = [(64, 48, 2), (64, 48, 16), (128, 96, 16)];
+
+// the benchmark at one of those sizes, the largest past the end
+pub fn probe(size: usize) -> Job {
+  let (width, height, n) = PROBES[size.min(PROBES.len() - 1)];
+  Job { width, height, n, ..benchmark() }
+}
+
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 #[cfg(test)]
@@ -284,12 +392,12 @@ mod tests {
 
   use crate::raytracer::trace::render_pixels;
 
-  /// Builds each final scene, 7 to 11, checks the name of the file it is saved to, and sends its scene through
+  /// Builds each final scene, 7 to 12, checks the name of the file it is saved to, and sends its scene through
   /// `Scene::encode` and `Scene::decode` the way it travels to a render server, comparing the shape and
-  /// area-light counts. Every final image must be supersampled, and numbers outside 7 to 11 are not scenes.
+  /// area-light counts. Every final image must be supersampled, and numbers outside 7 to 12 are not scenes.
   #[test]
   fn every_final_scene_builds_and_survives_the_trip_to_a_server() {
-    for number in 7..=11 {
+    for number in 7..=12 {
       let (job, file) = final_scene(number).unwrap_or_else(|| panic!("scene {number}"));
       assert!(file.starts_with(&format!("image{number}-")));
       let decoded = Scene::decode(&job.scene.encode()).expect("should decode");
@@ -297,14 +405,14 @@ mod tests {
       assert_eq!(decoded.area_lights().len(), job.scene.area_lights().len());
       assert!(job.n >= 4, "final images are supersampled");
     }
-    assert!(final_scene(6).is_none() && final_scene(12).is_none());
+    assert!(final_scene(6).is_none() && final_scene(13).is_none());
   }
 
   /// The scenes with depth of field must focus on what they look at: a ray through the middle of the image
   /// should hit an object within 1.6 units of the focus distance.
   #[test]
   fn lens_scenes_focus_on_their_target() {
-    for job in [depth_of_field(), everything(), table()] {
+    for job in [depth_of_field(), everything(), table(), showcase()] {
       let (aperture, focus) = job.camera.lens();
       assert!(aperture > 0.0);
       // A ray through the image center should hit something close to the focus distance.
@@ -322,6 +430,26 @@ mod tests {
     let job = benchmark();
     assert!(job.width * job.height * job.n * job.n <= 20_000);
     assert!(!job.scene.area_lights().is_empty());
+  }
+
+  /// The probes are the benchmark scene at three sizes, each more samples than the one before: the small one is the
+  /// benchmark itself, the medium one keeps its pixels, so what it sends back stays small, but has between 500,000
+  /// and 1,000,000 samples, and the large one has more again, still 4:3 like the benchmark's camera. A size past the
+  /// end is the large one.
+  #[test]
+  fn probes_are_the_benchmark_from_small_to_large() {
+    let bench = benchmark();
+    let samples: Vec<u32> = (0..PROBES.len()).map(|size| {
+      let job = probe(size);
+      assert_eq!(job.scene.encode(), bench.scene.encode());
+      assert_eq!(job.width * 3, job.height * 4);
+      job.width * job.height * job.n * job.n
+    }).collect();
+    assert_eq!((probe(0).width, probe(0).height, probe(0).n), (bench.width, bench.height, bench.n));
+    assert_eq!((probe(1).width, probe(1).height), (bench.width, bench.height));
+    assert!((500_000..=1_000_000).contains(&samples[1]), "{} samples", samples[1]);
+    assert!(samples.windows(2).all(|pair| pair[0] < pair[1]), "{samples:?}");
+    assert_eq!(probe(7).width, probe(PROBES.len() - 1).width);
   }
 
   /// Renders a job at 32 x 24, the demo's 4:3 shape, on one thread, and returns its RGB bytes.

@@ -24,7 +24,7 @@ use crate::scenes;
 // that job's output. only the hub is called from here, at its WireGuard address (10.20.0.1:8000)
 
 const PORT: u16 = 8000;                            // the hub's, used when an address has no port
-const POLL: Duration = Duration::from_millis(100); // how often a running job is asked about
+const POLL: Duration = Duration::from_millis(20);  // how often a running job is asked about
 const SENDER: &str = "raytracer";                  // sender in every packet
 
 // tasks waiting or rendering in this machine's relays: the load they report, like server.rs's
@@ -34,6 +34,17 @@ static NEXT: AtomicU64 = AtomicU64::new(1);
 
 fn next() -> u64 {
   NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
+// job removals still on their way to the hub, waited for before the program ends (finish)
+static REMOVING: AtomicU32 = AtomicU32::new(0);
+
+// waits a few seconds at most for the relays' last removals, or the last job of every render server stays there
+pub fn finish() {
+  let deadline = Instant::now() + Duration::from_secs(3);
+  while REMOVING.load(Ordering::SeqCst) > 0 && Instant::now() < deadline {
+    thread::sleep(Duration::from_millis(10));
+  }
 }
 
 // ---- the hub's packets, only the fields used here (hub/src/network-objects/) ----
@@ -340,7 +351,7 @@ struct RelayJob {
 
 enum Work {
   Task { job: u32, task: u32, start: u32, count: u32 },
-  Probe,
+  Probe { size: u32 },
 }
 
 struct Queue {
@@ -474,8 +485,8 @@ fn take_messages(conn: &Connection, input: &mut impl Read, mut files: Vec<Stored
       }
 
       // front of the queue, so the answer isn't held up by the tasks waiting
-      Msg::Probe => {
-        conn.queue.lock().unwrap().work.push_front(Work::Probe);
+      Msg::Probe { size } => {
+        conn.queue.lock().unwrap().work.push_front(Work::Probe { size });
         conn.wake.notify_one();
       }
 
@@ -601,11 +612,18 @@ fn work(conn: &Connection) {
         LOAD.fetch_sub(1, Ordering::Relaxed);
         reply
       }
-      Work::Probe => probe(conn),
+      Work::Probe { size } => probe(conn, size as usize),
     };
+    if job.is_some() {
+      REMOVING.fetch_add(1, Ordering::SeqCst); // before the answer goes, so finish can't miss it
+    }
     let sent = send(conn, &reply);
     if let Some(job) = job {
-      conn.hub.remove(&conn.server, &job);
+      let (hub, server) = (conn.hub.clone(), conn.server.clone());
+      thread::spawn(move || {
+        hub.remove(&server, &job);
+        REMOVING.fetch_sub(1, Ordering::SeqCst);
+      });
     }
     if sent.is_err() {
       return;
@@ -647,11 +665,13 @@ fn task_file(j: &RelayJob, start: u32, count: u32) -> String {
 }
 
 // the sample task: the benchmark scene, built into the ray tracer on the render server
-fn probe(conn: &Connection) -> (Msg, Option<String>) {
-  let bench = scenes::benchmark();
+fn probe(conn: &Connection, size: usize) -> (Msg, Option<String>) {
+  let size = size.min(scenes::PROBES.len() - 1); // past the large one is the large one, as in scenes::probe
+  let bench = scenes::probe(size);
   let samples = bench.width * bench.height * bench.n * bench.n;
   let name = format!("{}-probe-{}", conn.session, next());
-  let reply = match conn.hub.render(&conn.server, &name, r#"{"probe": true}"#, &|| stopped(conn)) {
+  let data = serde_json::json!({ "probe": true, "size": size }).to_string();
+  let reply = match conn.hub.render(&conn.server, &name, &data, &|| stopped(conn)) {
     Ok((_, secs)) => Msg::Probed { secs, samples, threads: conn.threads, load: LOAD.load(Ordering::Relaxed), os_load: -1.0 },
     Err(e) => Msg::Error { text: format!("probe: {e}") },
   };
