@@ -82,11 +82,11 @@ cd server && scripts/try-local.sh --raytracer 7   # the hub, a render server and
 
 ## Video
 
-Located in the Google Disk. Use link at the top of the README file. 
+Located in the Google Drive. Use link at the top of the README file. 
 
 ## Credits
 
-- `raytracer/textures/earth-map.jpg`, the earth in images 5, 6 and 10: **add where it came from**.
+- `raytracer/textures/earth-map.jpg`, the earth in images 5, 6 and 10: from course project files.
 - `raytracer/models/suzanne.obj`: Suzanne, Blender's built-in test mesh (Blender Foundation). Only the tests load it.
 - `raytracer/models/vase.obj`, `table.obj` and `backdrop.obj`: the stage 3 Blender scene, exported to .obj.
 - The poster is made from the course's poster template, by Professor Kevin Smith.
