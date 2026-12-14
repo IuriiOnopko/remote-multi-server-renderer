@@ -2,7 +2,7 @@ use std::f32::consts::FRAC_PI_4;
 
 use glam::Vec2;
 
-// random numbers for the samples (M&S 13.4). seeded from the pixel, so a pixel comes out the same
+// random numbers for the samples. seeded from the pixel, so a pixel comes out the same
 // on every run and on every server: "a hash of the integer coordinates, so it is repeatable"
 // (lecture 14 slide 39)
 pub struct Rng {
@@ -48,18 +48,20 @@ pub fn pixel_seed(x: u32, y: u32) -> u64 {
   ((x as u64) << 32) | y as u64
 }
 
-// M&S 13.4.1, n x n jittered samples: one random point in every cell of an n x n grid on the unit square
+// n x n jittered samples: one random point in every cell of an n x n grid on the unit square
 pub fn jittered(n: u32, rng: &mut Rng) -> Vec<Vec2> {
   let mut points = Vec::with_capacity((n * n) as usize);
+  
   for p in 0..n {
     for q in 0..n {
       points.push(Vec2::new((p as f32 + rng.float()) / n as f32, (q as f32 + rng.float()) / n as f32));
     }
   }
+
   points
 }
 
-// M&S 13.4.2 "shuffle the points in array s[]", Fisher-Yates
+// "shuffle the points in array s[]", Fisher-Yates
 pub fn shuffle<T>(items: &mut [T], rng: &mut Rng) {
   for i in (1..items.len()).rev() {
     let j = rng.below(i as u32 + 1) as usize;
@@ -137,7 +139,7 @@ mod tests {
   }
 
   /// Jittered sampling with n = 4 gives 16 points, exactly one in each cell of the 4 x 4 grid over the unit
-  /// square (M&S 13.4.1).
+  /// square.
   #[test]
   fn jittered_puts_one_point_in_every_cell() {
     let n = 4;

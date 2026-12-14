@@ -6,7 +6,7 @@
 #   sh setup-server.sh <name> [iface]
 #
 #   its own address and the hub's come from /etc/wireguard/<iface>.conf (written by server-wireguard.sh)
-#   a "render" user, the jobs and files in /var/lib/render-server, the config in /etc/render-server
+#   a "render-server" user, the jobs and files in /var/lib/render-server, the config in /etc/render-server
 #   the ray tracer in /usr/local/bin/raytracer, Rocket.toml's run_command
 #   firewall (if ufw or firewalld is on): the port only from the hub, only on <iface>
 set -eu
@@ -36,10 +36,11 @@ printf '%s' "$address" | grep -Eq "$ip4" || die "no Address in $conf"
 printf '%s' "$hub" | grep -Eq "$ip4" || die "no AllowedIPs (the hub) in $conf"
 say "$iface: this server is $address, the hub is $hub"
 
-say "the render user, its folder, the binaries"
-id render >/dev/null 2>&1 || useradd --system --home-dir /var/lib/render-server --create-home --shell /usr/sbin/nologin render
+say "the render-server user, its folder, the binaries"
+# not "render": ubuntu desktops and WSL already have a group by that name, for the GPU
+id render-server >/dev/null 2>&1 || useradd --system --home-dir /var/lib/render-server --create-home --shell /usr/sbin/nologin render-server
 mkdir -p /var/lib/render-server /etc/render-server
-chown render: /var/lib/render-server
+chown render-server: /var/lib/render-server
 install -o root -g root -m 755 "$here/render-server" /usr/local/bin/render-server
 install -o root -g root -m 755 "$here/raytracer" /usr/local/bin/raytracer
 # the stand-in only goes in once, so a ray tracer put in its place stays. run_command is the

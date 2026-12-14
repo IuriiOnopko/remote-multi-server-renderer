@@ -11,7 +11,7 @@ use crate::raytracer::shape::Hit;
 use crate::raytracer::threads;
 
 // the final project's renderer: Option D (soft shadows, depth of field, glossy reflection) is
-// distribution ray tracing, M&S 13.4. every pixel averages n x n rays, and each ray picks its own
+// distribution ray tracing. every pixel averages n x n rays, and each ray picks its own
 // point on the lens, on the area lights and around the mirror direction
 
 // mirror bounces before a ray gives up, lecture 9 slide 17 ("a handful of bounces (5-10) is plenty")
@@ -31,7 +31,7 @@ pub struct Job {
   pub n: u32, // n x n samples per pixel
 }
 
-// the shuffled samples a viewing ray carries down into color() (M&S 13.4.2), both in the unit square
+// the shuffled samples a viewing ray carries down into color(), both in the unit square
 pub struct Sample {
   pub light: Vec2, // where on each area light its shadow ray aims
   pub gloss: Vec2, // how far the mirror direction is pushed
@@ -42,7 +42,7 @@ fn reflect(d: Vec3, n: Vec3) -> Vec3 {
   d - 2.0 * d.dot(n) * n
 }
 
-// two unit vectors perpendicular to w and to each other (M&S 2.4.6)
+// two unit vectors perpendicular to w and to each other
 fn basis(w: Vec3) -> (Vec3, Vec3) {
   // t = w with its smallest component set to 1, so t can't be parallel to w
   let mut t = w;
@@ -59,7 +59,7 @@ fn basis(w: Vec3) -> (Vec3, Vec3) {
   (u, v)
 }
 
-// glossy reflection, M&S 13.4.4: r' = r + ξ u + ξ' v with ξ and ξ' in [-a/2, a/2]
+// glossy reflection: r' = r + ξ u + ξ' v with ξ and ξ' in [-a/2, a/2]
 fn glossy(r: Vec3, n: Vec3, a: f32, s: Vec2) -> Vec3 {
   if a == 0.0 {
     return r; // perfect mirror
@@ -69,8 +69,8 @@ fn glossy(r: Vec3, n: Vec3, a: f32, s: Vec2) -> Vec3 {
   if pushed.dot(n) > 0.0 { pushed } else { r } // pushed under the surface -> keep the mirror direction
 }
 
-// soft shadows, M&S 13.4.2: an area light is a point light at r = c + ξ1 a + ξ2 b, a different r for
-// every sample. the rest is the inside of shade_pixel's light loop (lecture 9 slide 10)
+// soft shadows implementation. An area light is a point light at r = c + ξ1 a + ξ2 b, with a different r for
+// every sample (created by different random ξ nums in pixel-color). The rest is the inside of shade_pixel's light loop (from lecture 9)
 fn area_lights(scene: &Scene, ray: &Ray, hit: &Hit, s: Vec2) -> Vec3 {
   let m = hit.material;
   let v = -ray.get_direction();
@@ -108,11 +108,11 @@ pub fn color(scene: &Scene, ray: &Ray, depth: u32, sample: &Sample) -> Vec3 {
   l
 }
 
-// one pixel, M&S 13.4.2's loop: n x n jittered points in the pixel, each paired with a light, a lens
+// one pixel with n x n jittered points in the pixel, each paired with a light, a lens
 // and a gloss sample. those three arrays are shuffled so the patterns don't line up with each other.
 // x, y are film coordinates (0, 0 bottom left), like render.rs
 pub fn pixel_color(scene: &Scene, camera: &Camera, x: u32, y: u32, width: u32, height: u32, n: u32) -> Vec3 {
-  // 1 sample is stage 4's renderer: through the pixel center, from the middle of the lens, aimed at
+  // 1 sample is basically stage 4's renderer, meaning through the pixel center, from the middle of the lens, aimed at
   // the middle of each area light, with a sharp mirror
   if n <= 1 {
     let mid = Vec2::splat(0.5);

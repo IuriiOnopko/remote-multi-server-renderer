@@ -22,7 +22,8 @@ use crate::viewer::orbit::OrbitCamera;
 
 // the scene is drawn as flat shaded triangles (Shape::preview), which macroquad redraws every frame, so
 // the camera and the objects move in real time. Enter sends the scene to the render farm. Afterwards, 
-// the ray traced pixels come back in random order and cover the preview as they arrive
+// the ray traced pixels come back in random order and cover the preview as they arrive. This
+// allows the user to see progress in real time, seeing that program has not stalled.
 
 const MOVE_SPEED: f32 = 2.0; // units per second for the arrows and J / K (stage 2's viewer)
 const CLICK_SLOP: f32 = 4.0; // pixels the mouse can move before a click turns into a drag

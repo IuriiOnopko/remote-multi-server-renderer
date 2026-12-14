@@ -8,7 +8,7 @@ pub struct Light {
   pub i: Vec3, // lights intensity
 }
 
-// area light for soft shadows (M&S 13.4.2): a parallelogram with corner c and edges a and b
+// area light for soft shadows: a parallelogram with corner c and edges a and b
 pub struct AreaLight {
   pub c: Vec3,
   pub a: Vec3,

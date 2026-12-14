@@ -34,7 +34,7 @@ The renders are in `raytracer/`, where the program writes them: PNG at full reso
 | before and after, same camera | `image2-blinn-phong.png`, `image7-soft-shadows.png` | stage 4's renderer (one ray per pixel, two point lights), then the final one (the same two lights as square area lights, n = 5) |
 | before and after, same camera | `image4-shininess.png`, `image8-glossy.png` | stage 4's row of spheres, then the same row as mirrors with glossy blur a = 0, 0.15, 0.35 and 0.65 (n = 8) |
 | artifact and fix | `image2-blinn-phong.png`, `image7-soft-shadows.png` | aliasing: one ray through each pixel's center leaves jagged edges in image 2; 5 x 5 jittered samples a pixel smooth them in image 7 |
-| artifact and fix | `demo7-noise-strip.png` | noise: an area light's soft shadow at n = 1, 2, 4, 8 and 16. Few samples leave it grainy, more average the grain away |
+| artifact and fix | `demo7-noise-strip.png` | noise: an area light's shadow at n = 1, 2, 4, 8 and 16. At n = 1 every sample aims at the light's middle, so the shadow is hard; at n = 2 it's grainy, and more samples average the grain away |
 | more | `image9-depth-of-field.png`, `image11-table.png` | depth of field focused on the green ball; stage 3's vase and table (about 6,900 triangles), the farm's scene |
 
 `cargo run --release -- demo` writes the noise strip and six renders of one scene: everything off (`demo1-all-off.png`, the stage 4 renderer), anti-aliasing alone, then soft shadows, depth of field and glossy reflection each added to it, then everything on (`demo6-all-on.png`).
@@ -54,7 +54,7 @@ If the hub can't be reached, or none of its render servers answers, `render` and
 cd server && scripts/try-local.sh --raytracer 7   # the hub, a render server and scene 7 through them, all on 127.0.0.1
 ```
 
-## Set it up for real
+## Full setup process
 
 1. The hub, on a fresh Ubuntu or Debian server:
    ```sh

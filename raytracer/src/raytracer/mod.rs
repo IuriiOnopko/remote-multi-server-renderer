@@ -14,6 +14,6 @@ pub mod render;
 pub mod polymesh; // triangle mesh (stage 3)
 pub mod obj;      // .obj reader (stage 3)
 pub mod texture;  // texture map (stage 4)
-pub mod sampler;  // random samples (M&S 13.4)
+pub mod sampler;  // random samples
 pub mod trace;    // soft shadows, depth of field, glossy reflection
 pub mod threads;  // render threads (stage 2)

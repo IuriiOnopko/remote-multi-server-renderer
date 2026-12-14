@@ -15,7 +15,7 @@ pub struct Camera {
   horizontal: Vec3,
   vertical: Vec3,
   lower_left: Vec3,
-  aperture: f32,   // lens diameter, 0 = pinhole (M&S 13.4.3)
+  aperture: f32,   // lens diameter, 0 = pinhole
   focus_dist: f32, // distance from the eye to the plane of focus
 }
 
@@ -46,19 +46,20 @@ impl Camera {
     // origin direction (not normalized)
   }
 
-  // depth of field (M&S 13.4.3). a real camera's lens and aperture (lecture 5) come back:
-  // rays leave from anywhere on a lens `aperture` wide and meet again on the plane of focus, so
+  // depth of field implementation simulating a real camera's lens and aperture behavior.
+  // rays leave from anywhere on a lens (decided by aperture) and meet again on the plane of focus, so
   // only things at focus_dist are sharp. aperture 0 is the plain pinhole camera
   pub fn set_lens(&mut self, aperture: f32, focus_dist: f32) {
     self.aperture = aperture;
     self.focus_dist = focus_dist;
   }
 
-  // the ray through (s, t) from the point `lens` (a sample in the unit square) on the lens
+  // the ray through (s, t) from a sample point in the unit square on the lens
   pub fn ray_lens(&self, s: f32, t: f32, lens: Vec2) -> Ray {
     if self.aperture == 0.0 {
-      return self.ray(s, t); // pinhole
+      return self.ray(s, t); // default pinhole
     }
+
     // the viewport is 1 unit in front of the eye, so stretching eye -> p by focus_dist lands on the plane of focus
     let p = self.lower_left + s * self.horizontal + t * self.vertical;
     let focus = self.origin + (p - self.origin) * self.focus_dist;

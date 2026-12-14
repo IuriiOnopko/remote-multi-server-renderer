@@ -6,7 +6,7 @@ After=wg-quick@wg0.service
 Requires=wg-quick@wg0.service
 
 [Service]
-User=render
+User=render-server
 WorkingDirectory=/var/lib/render-server
 Environment=ROCKET_CONFIG=/etc/render-server/Rocket.toml
 Environment=ROCKET_PROFILE=release

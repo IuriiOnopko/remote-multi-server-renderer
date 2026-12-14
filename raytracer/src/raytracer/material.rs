@@ -15,12 +15,14 @@ pub struct Material {
 // k_a = k_d
 }
 
-// mirror (lecture 9 slide 15) and glossy reflection (M&S 13.4.4). its own struct, set on a
+// mirror (lecture 9 slide 15) and glossy reflection. Uses its own struct, set on a
 // shape with set_mirror like set_texture, so a Material { .. } never has to mention it
+// (mainly for combatibility purposes)
+
 #[derive(Clone, Copy)]
 pub struct Mirror {
   pub k_m: Vec3, // mirror coefficient, (1, 1, 1) is a perfect mirror, 0 is not a mirror
-  pub a: f32,    // glossy blur: width of the square the mirror direction is jittered over, 0 = sharp
+  pub a: f32,    // glossy blur, where width of the square the mirror direction is jittered over, 0 = sharp
 }
 
 impl Mirror {
