@@ -1,0 +1,8 @@
+[package]
+name = "hub"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+rocket = { version = "=0.6.0-rc.1", features = ["json"] }
+reqwest = { version = "0.12", default-features = false, features = ["json"] } # the hub calls the render servers, plain http inside wg0

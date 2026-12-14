@@ -1,0 +1,31 @@
+# read from the folder the hub is started in
+# cargo run -> [debug], cargo run --release -> [release], ROCKET_PROFILE=... picks one by hand
+
+[default]
+port = 8000
+hub_name = "hub"
+devices_file = "devices.json" # the render servers the hub knows
+server_net = "10.21.0.0/24"   # render servers' addresses: the hub is .1, servers get .2 and up
+server_port = 7878            # their render server (final-project/server) listens there
+servers_file = "servers.json" # what each of them last said
+
+[default.limits]
+string = "64 MiB" # job data for a render server comes through the hub as one JSON packet
+file = "128 MiB"  # a file for a render server, the hub holds all of it before passing it on
+
+# laptop, no tunnel: only this machine can reach it, adding servers is pretend
+[debug]
+address = "127.0.0.1"
+wg_subnet = "127.0.0.0/8"
+hub_endpoint = "127.0.0.1:51820"
+link_command = ["deploy/fake-hub-link.sh"]
+poll_secs = 0 # servers are asked only on GET /servers
+
+# the DigitalOcean server: listen on the hub's WireGuard address only (wg0 has to be up first),
+# answer only your devices (10.20.0.x), never the render servers (10.21.0.x)
+[release]
+address = "10.20.0.1"
+wg_subnet = "10.20.0.0/24"
+hub_endpoint = "129.212.166.85:51820" # where render servers connect
+link_command = ["sudo", "-n", "/usr/local/sbin/hub-link"]
+poll_secs = 30 # every server's status, written to servers_file

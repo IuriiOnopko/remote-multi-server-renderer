@@ -1,0 +1,18 @@
+# the hub as a service: starts after wg0 (it listens on 10.20.0.1), comes back if it dies
+# binary and config belong to root, the hub can only write /var/lib/hub (devices.json)
+[Unit]
+Description=CS 116A hub
+After=wg-quick@wg0.service
+Requires=wg-quick@wg0.service
+
+[Service]
+User=hub
+WorkingDirectory=/var/lib/hub
+Environment=ROCKET_CONFIG=/etc/hub/Rocket.toml
+Environment=ROCKET_PROFILE=release
+ExecStart=/usr/local/bin/hub
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

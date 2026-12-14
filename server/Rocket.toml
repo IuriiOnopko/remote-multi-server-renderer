@@ -1,0 +1,26 @@
+# read from the folder the server is started in (or ROCKET_CONFIG)
+# cargo run -> [debug], cargo run --release -> [release], ROCKET_PROFILE=... picks one by hand
+# ROCKET_* variables win over this file: on a render server /etc/render-server/env sets
+# ROCKET_ADDRESS, ROCKET_SERVER_NAME and ROCKET_HUB_ADDRESS (deploy/setup-server.sh writes it)
+
+[default]
+port = 7878
+server_name = "render"
+jobs_dir = "jobs" # one folder a job: data, job.json, output, log, progress
+files_dir = "files" # what the hub passes on for renders: models, textures, .blend files
+
+[default.limits]
+string = "64 MiB" # a job's data comes in as one JSON packet
+file = "128 MiB"  # a file, its plain bytes
+
+# laptop, no tunnel: only this machine, the hub's cargo run talks to it
+[debug]
+address = "127.0.0.1"
+hub_address = "127.0.0.1"
+run_command = ["deploy/render-job.sh"]
+
+# a render server: listen on its own wg0 address only, answer only the hub
+[release]
+address = "10.21.0.2"     # this server's, the env file has the real one
+hub_address = "10.21.0.1" # the hub's end of wg0
+run_command = ["/usr/local/bin/raytracer", "job"] # setup-server.sh puts it there

@@ -1,0 +1,19 @@
+# the render server as a service: starts after wg0 (it listens on its wg0 address), comes back if it dies
+# binary and config belong to root, the server can only write /var/lib/render-server (the jobs)
+[Unit]
+Description=CS 116A render server
+After=wg-quick@wg0.service
+Requires=wg-quick@wg0.service
+
+[Service]
+User=render
+WorkingDirectory=/var/lib/render-server
+Environment=ROCKET_CONFIG=/etc/render-server/Rocket.toml
+Environment=ROCKET_PROFILE=release
+EnvironmentFile=/etc/render-server/env
+ExecStart=/usr/local/bin/render-server
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

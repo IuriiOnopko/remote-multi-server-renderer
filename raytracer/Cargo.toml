@@ -1,0 +1,22 @@
+[package]
+name = "raytracer"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+glam = "0.34.2"
+# only the png and jpeg codecs, a smaller binary that builds faster for the render servers
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
+macroquad = { version = "0.4", optional = true } # preview window (src/viewer/)
+# the job file a render server hands over, and the hub's JSON packets
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# calls to the hub (src/network/hub.rs). plain http, WireGuard encrypts it
+reqwest = { version = "0.12", default-features = false, features = ["blocking"] }
+# deflate for a task's pixels on their way back (src/network/pack.rs), the one png already uses
+flate2 = "1"
+
+# a render server can skip the window code: cargo build --release --no-default-features
+[features]
+default = ["viewer"]
+viewer = ["dep:macroquad"]
